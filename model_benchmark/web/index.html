@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Audit Kit · 模型评测工作台 V2</title><link rel="stylesheet" href="/static/report.module.css"></head>
+<body class="workbench">
+<aside><div class="wordmark"><i></i>LLM Audit Kit</div>
+<nav aria-label="评测步骤"><a href="#channels">01　渠道与模型</a><a href="#tasks">02　测试套件</a>
+<a href="#limits">03　采样与预算</a><a href="#launch">04　运行计划</a><a href="#history">05　历史报告</a></nav>
+<div class="monitor"><strong id="state">准备就绪</strong>
+<progress id="progress" value="0" max="1"></progress><div id="progress-text" class="muted">尚未运行</div>
+<button id="stop" type="button" hidden>停止并保留报告</button><a id="latest" target="_blank" hidden>查看本轮报告 ↗</a>
+<p id="message" role="status"></p></div></aside>
+<main class="container">
+<header><div><h1>模型评测工作台</h1><p>模型指纹　/　能力回归　/　推理档位</p></div>
+<a href="#launch">查看运行计划 ↓</a></header>
+<section id="channels"><h2>渠道与模型</h2>
+<div id="targets"></div><button id="add-target" type="button">＋ 添加对照渠道</button></section>
+<section id="tasks"><h2>测试套件</h2>
+<div class="toolbar" id="presets"><button data-preset="screen">快速筛查 · 11 次</button>
+<button data-preset="standard">标准对照</button><button data-preset="deep">深度复核</button></div>
+<div class="suite-grid" id="suites">
+<label><input type="checkbox" value="dubias"> Dubias 指纹<small>3 组数字挑战 · 严格评分</small></label>
+<label><input type="checkbox" value="relay"> 腾讯 C · 协议检查<small>8 项检查 · 无回退请求</small></label>
+<label><input type="checkbox" value="messages"> Messages 专项<small>原生结构、模型回显、两轮连续性</small></label>
+<label><input type="checkbox" value="reasoning"> 动态推理<small>数位、Nim、约束排列 · 9 题</small></label>
+<label><input type="checkbox" value="swap"> SWAP 档位对照<small>按渠道开启 · 自动校准与提前停止</small></label>
+<label><input type="checkbox" value="numeric"> 腾讯 A · 单数字<small>独立采样 · 贝叶斯对照</small></label>
+<label><input type="checkbox" value="pamela"> 腾讯 D · PAMELA<small>10 类 × 4 种语言 · 仅 Chat</small></label>
+<label><input type="checkbox" value="legacy" checked> 历史文本与图片<small>流式 / 非流式性能、图形识别</small></label>
+<label><input type="checkbox" value="protocol" checked> 工具与协议<small>工具选择、完整闭环、JSON Schema、系统指令</small></label>
+<label><input type="checkbox" value="code" checked> 代码生成与修复<small>15 道算法 + 5 道修复，自动执行隐藏测试</small></label>
+<label><input type="checkbox" value="context" checked> 长上下文<small>随机分布检索、跨段计算；长度可配置</small></label>
+</div><details><summary>旧版社区工具 · 独立预算</summary><div class="suite-grid" id="community">
+<label><input type="checkbox" value="modeltrace"> ModelTrace<small>3 次整数挑战，使用上游固定指纹库</small></label>
+<label><input type="checkbox" value="meow"> meow 分布指纹<small>需选择基准；独立上游评分，非商业许可</small></label>
+<label><input type="checkbox" value="veridrop"> Veridrop<small>原版 standard 检测；额外长上下文关闭</small></label>
+<label><input type="checkbox" value="quickcheck"> API-QuickCheck<small>原版 balanced 审计；需要本机 Node.js</small></label>
+</div>
+<label><input id="meow-license" type="checkbox"> 我确认 meow 的用途符合其 PolyForm Noncommercial 许可。
+<a href="https://github.com/chen-006/meow-llm-detector/blob/dc608d5c097abf96575d5b34f49952ddbd27c281/LICENSE"
+target="_blank" rel="noreferrer">查看许可证</a></label>
+</details><div class="toolbar"><button id="prepare" type="button">准备所选资源</button>
+<span id="tool-status" class="muted"></span></div>
+<details><summary>资源版本与许可</summary><div id="sources"></div></details></section>
+<section id="limits"><h2>采样与预算</h2><div class="form-grid">
+<label>请求总上限<input id="request-limit" type="number" min="1" max="50000"></label>
+<label>输出 token 总上限<input id="output-limit" type="number" min="1" max="2000000000"></label>
+<label>能力题重复次数<input id="repetitions" type="number" min="1" max="20" value="3"></label>
+<label>默认单次输出上限<input id="max-tokens" type="number" min="256" max="131072" value="8192"></label>
+<label>SWAP 正式题对上限<input id="swap-pairs" type="number" min="7" max="200"></label>
+<label>单数字样本数<input id="numeric-samples" type="number" min="40" max="500"></label>
+<label>PAMELA 每单元次数<input id="pamela-repetitions" type="number" min="10" max="30"></label>
+<label>单请求超时（秒，QuickCheck 除外）<input id="timeout" type="number" min="10" max="1800" value="180"></label>
+<label>随机种子<input id="seed" type="number" value="20261030"></label>
+<label class="wide">上下文长度（cl100k token，逗号分隔）<input id="context-tokens" value="4096,16384,65536"></label>
+<label class="wide">HTTP 代理（可空）<input id="proxy" placeholder="http://127.0.0.1:7890"></label>
+<label>meow 档位<select id="meow-tier"><option value="low">低</option><option value="medium">中</option>
+<option value="high" selected>高</option></select></label></div>
+</section><section id="launch"><h2>运行计划</h2>
+<div class="stats"><div class="stat"><div class="stat-label">最多请求</div>
+<div class="stat-value" id="planned">—</div></div>
+<div class="stat"><div class="stat-label">输出 token 上限合计</div><div class="stat-value" id="reserved">—</div></div>
+<div class="stat"><div class="stat-label">跳过项目</div><div class="stat-value" id="skipped">—</div></div></div>
+<div class="table-wrap" id="estimate-table" hidden><table><thead><tr>
+<th>渠道</th><th>测试</th><th>最多请求</th><th>输出上限</th><th>基准 / 采样条件</th></tr></thead><tbody id="plan"></tbody></table></div>
+<p id="estimate-result" class="muted"></p>
+<p class="notice">开始评测将请求所选渠道并可能产生费用。旧版社区工具另行计费，不受上述预算限制。</p>
+<label><input id="save-keys" type="checkbox"> 将 Key 保存到本机 local/config.json（明文，本目录已排除 Git）。
+不勾选时仅在当前服务内存中保留。</label>
+<div class="toolbar"><button id="save" type="button">保存配置</button><button id="estimate" type="button">计算请求量</button>
+<button id="start" class="primary" type="button">开始评测</button></div>
+</section><section id="history"><h2>历史报告</h2><div id="reports"></div></section></main>
+<template id="target-template"><article class="target"><div class="target-heading"><h3>渠道配置</h3>
+<button class="remove-target" type="button">移除此条</button></div><div class="form-grid">
+<label>渠道名称<input name="label" placeholder="官方 · high"></label>
+<label>对照组<input name="group" value="同模型对照"></label>
+<label>协议<select name="protocol"><option value="chat">OpenAI Chat Completions</option>
+<option value="responses">OpenAI Responses</option>
+<option value="anthropic">Anthropic Messages</option></select></label>
+<label>模型名<input name="model" placeholder="接口实际支持的完整模型 ID"></label>
+<label class="wide">Base URL<input name="base_url" placeholder="https://api.example.com/v1"></label>
+<label class="wide">API Key<input name="api_key" type="password" autocomplete="off" placeholder="只发往所配置的接口"></label>
+<label class="wide">申报型号<input name="claim" list="claims" placeholder="默认按请求型号精确匹配"></label>
+<label class="wide">腾讯 A / D 参考批次<select name="baseline"><option value="public">公开基准 · 未收录时跳过</option>
+<option value="collect">采集可信端 · 独立建库，不对自身评分</option>
+<option value="compare">对照本地最近的同条件批次</option></select></label>
+<label class="wide">SWAP 模式<select name="effort"><option value="off">未启用</option>
+<option value="compare">高低档对照</option><option value="control">同档盲测 · 两侧均用低档</option></select></label>
+<label>低档<select name="low"></select></label><label>高档<select name="high"></select></label>
+<label class="wide">SWAP 题型<select name="probe"><option value="auto">独立校准 · 9 对新题</option>
+<option value="digits">数位求和与计数</option><option value="nim">Nim 全部制胜步</option>
+<option value="permutation">约束排列计数</option></select></label>
+<label>指定难度<select name="difficulty"><option>1</option><option selected>2</option><option>3</option></select></label>
+<div><label><input name="vision" type="checkbox" checked> 支持图片输入</label></div>
+</div><details><summary>扩展参数与 meow 基准</summary><div class="form-grid">
+<label class="wide">扩展请求参数（JSON）<textarea name="parameters" spellcheck="false">{}</textarea>
+<span>例如 Chat: {"reasoning_effort":"high"}；Responses: {"reasoning":{"effort":"high"}}。按模型支持填写。</span></label>
+<div>
+<label>meow 基准族<select name="meow_family"><option value="gpt">GPT</option>
+<option value="claude">Claude</option></select></label></div>
+<label>meow 对照基准模型<input name="meow_claimed_model" placeholder="仅启用 meow 时，从候选中选择">
+<datalist></datalist><span data-meow-help>选择渠道声称提供的模型所对应的基准。</span></label>
+</div></details></article></template>
+<datalist id="claims"></datalist>
+<script src="/static/app.js" type="module"></script></body></html>

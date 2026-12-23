@@ -1,0 +1,28 @@
+{% macro tables(record, category) %}
+<div class="timing-grid">
+{% for case in record.get('cases', []) if case.category == category and
+    (category != 'protocol' or (case.grader == 'tool' and not case.get('required'))) %}
+  {% set tool = case.grader == 'tool' %}
+  {% set first = 'timing.first_tool_seconds' if tool else 'timing.first_text_seconds' %}
+  {% set metric = first if case.stream else 'timing.total_seconds' %}
+  {% set label = ('工具首响应' if tool else '正文首字 TTFT') if case.stream else '总耗时' %}
+  {% for repeat, attempts in record.rows | selectattr('case_id', 'equalto', case.id) | groupby('repeat') %}
+    {% set valid = attempts | selectattr('grade.status', 'in', ['pass', 'observed'])
+        | selectattr('response.complete') | rejectattr('response.error')
+        | selectattr(metric, 'defined') | rejectattr(metric, 'none') | sort(attribute=metric) %}
+    <article class="timing-card">
+    <h3>{{ case.title }} · {{ label }}排名</h3>
+    <p class="muted">第 {{ repeat + 1 }} 轮 · 有效计时 {{ valid | length }}/{{ attempts | length }}</p>
+    {% if valid %}
+    <div class="table-wrap"><table data-rank-case="{{ case.id }}" data-rank-round="{{ repeat }}">
+    <thead><tr><th>名次</th><th>渠道</th>{% if case.stream %}<th>{{ label }}</th>{% endif %}<th>总耗时</th></tr></thead>
+    <tbody>{% for row in valid %}<tr data-search="{{ row.target }} {{ case.title }} {{ row.grade.status }}">
+      <td>#{{ loop.index }}</td><td>{{ row.target }}</td>
+      {% if case.stream %}<td>{{ '%.2f' | format(row.timing.first_tool_seconds if tool else row.timing.first_text_seconds) }}s</td>{% endif %}
+      <td>{{ '%.2f' | format(row.timing.total_seconds) }}s</td>
+    </tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="muted">本轮暂无有效计时。</p>{% endif %}</article>
+  {% endfor %}
+{% endfor %}
+</div>
+{% endmacro %}

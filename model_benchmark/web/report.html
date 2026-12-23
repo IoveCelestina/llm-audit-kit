@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模型评测报告 · {{ record.id }}</title><style>{{ css | safe }}</style></head>
+<body>
+{% import 'timing_rankings.html' as timing %}
+{% macro status_text(value) %}{{ {'completed':'执行完成','completed_with_errors':'执行结束，有错误或证据不足',
+'running':'运行中','cancelled':'已取消','failed':'执行失败','pass':'通过','fail':'未通过','error':'请求或执行错误',
+'observed':'仅观察','skip':'已跳过','findings':'检出异常','partial':'部分完成','insufficient':'证据不足',
+'upstream_error':'上游执行错误'}.get(value,value) }}{% endmacro %}
+{% macro number(value) %}{% if value is not none %}{{ '%.2f' | format(value) }}s{% else %}—{% endif %}{% endmacro %}
+{% macro percent(value) %}
+{% if value is not none %}{{ '%.1f' | format(value * 100) }}%{% else %}—{% endif %}{% endmacro %}
+<header><h1>模型评测报告 · V2</h1><p>{{ record.source }}</p>
+<p>{{ record.started_at }} · {{ status_text(record.status) }}
+· 能力题每题 {{ record.config.repetitions }} 次 · 种子 {{ record.config.seed }}</p>
+<div class="stats"><div class="stat"><div class="stat-value">{{ record.config.targets | length }}</div>
+<div class="stat-label">渠道 / 推理档位</div></div><div class="stat"><div class="stat-value">{{ record.rows | length }}</div>
+<div class="stat-label">能力题次</div></div>
+<div class="stat"><div class="stat-value">{{ record.meter.requests }} / {{ record.plan.get('request_ceiling',0) }}</div>
+<div class="stat-label">已发请求 / 计划上限</div></div>
+<div class="stat"><div class="stat-value">{{ '{:,}'.format(record.meter.reserved) }}</div>
+<div class="stat-label">已请求输出上限合计</div></div>
+<div class="stat"><div class="stat-value">
+{{ '{:,}'.format(record.meter.reported) if record.meter.with_usage else '—' }}</div>
+<div class="stat-label">{{ record.meter.with_usage }} 次回报的输出 token</div></div>
+</div></header>
+<nav class="tab-bar" aria-label="评测分类">
+{% for id, label in [('overview','总览与 A/B'),('legacy','文本性能'),('vision','图片理解'),('protocol','工具与协议'),('code','代码判分'),
+('reasoning','动态推理'),('context','长上下文'),('evidence','请求账本'),('community','旧版社区工具'),('config','配置与版本')] %}
+<button class="tab-btn{% if loop.first %} active{% endif %}" data-pane="{{ id }}" type="button">{{ label }}</button>
+{% endfor %}</nav>
+<main class="container">
+<div class="toolbar"><input id="search" aria-label="筛选结果" placeholder="搜索渠道、题目、状态">
+<button id="theme" type="button">深色 / 浅色</button><button id="export" type="button">导出 JSON</button></div>
+{% if record.error %}<p class="error-message">{{ record.error }}</p>{% endif %}
+<section data-section="overview">
+{% include 'audits.html' %}
+{% if record.rows %}
+<p class="notice">正确率只覆盖有自动判分的题目。任务成功率计入失败请求；有效回答正确率排除请求错误。
+流式首字时间只计可见正文，非流式记录完整回答到达时间；工具首响应单列。没有 usage 的字段保留为缺失，不填零。</p>
+{% if record.rows | selectattr('category', 'in', ['legacy','vision','protocol']) | list %}
+<h2 id="timing-rankings">响应耗时排名</h2>
+<p class="muted">同一题、同一轮按用时从短到长排列。流式比较正文首字或工具首响应，非流式比较总耗时。
+仅列出完整返回、有对应计时的观察题或通过的评分题。</p>
+{% for category in ['legacy','vision','protocol'] %}{{ timing.tables(record, category) }}{% endfor %}
+{% endif %}
+<h2>按渠道与能力分类</h2><div class="table-wrap"><table><thead><tr>
+<th>渠道</th><th>类别</th><th>流式</th><th>题次</th><th>完整返回率</th><th>有效评分回答</th><th>任务成功率</th><th>有效回答正确率</th>
+<th>正文首字均值</th><th>工具首响应均值</th><th>错误 / 跳过 / 取消</th></tr></thead><tbody>
+{% for row in record.summaries %}<tr data-search="{{ row.target }} {{ row.category }}">
+<td>{{ row.target }}</td><td>{{ row.category }}</td><td>{{ '是' if row.stream else '否' }}</td><td>{{ row.count }}</td>
+<td>{{ percent(row.availability) }}</td><td>{{ row.returned }}/{{ row.scored }}</td>
+<td>{{ percent(row.success) }}</td><td>{{ percent(row.quality) }}</td><td>{{ number(row.ttft) }}</td>
+<td>{{ number(row.tool_ttft) }}</td><td>{{ row.errors }} / {{ row.skipped }} / {{ row.cancelled }}</td></tr>{% endfor %}
+</tbody></table></div>
+<h2>同组配对比较</h2>
+{% for item in record.comparisons %}<div class="notice"><strong>{{ item.right }} − {{ item.left }}</strong>
+<p>{{ item.cases }} 道共同评分题 · {{ item.pairs }} 对题次 · 成功率差 {{ percent(item.delta) }}
+{% if item.interval %} · 95% bootstrap 区间 [{{ percent(item.interval[0]) }},
+{{ percent(item.interval[1]) }}]{% endif %}</p>
+<p>{{ item.note }}{% if not item.config_equal %} 两侧模型名、协议或扩展参数不同，需核对对照条件。{% endif %}</p></div>
+{% else %}<p class="empty">同一对照组配置两个渠道后，完成共同题目即可显示配对统计。</p>{% endfor %}
+{% endif %}
+</section>
+<section data-section="evidence" hidden><h2>请求账本</h2>
+<p>按请求顺序记录，含工具第二轮与未完成请求。旧社区工具独立计费。
+{% if record.attempts %}<a href="evidence.jsonl" download>下载脱敏请求、原始回答与 SSE</a>{% endif %}</p>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>渠道</th><th>测试</th><th>样本</th><th>回显型号</th>
+<th>HTTP</th><th>输出 / 上限</th><th>耗时</th><th>错误</th></tr></thead><tbody>
+{% for item in record.attempts %}<tr data-search="{{ item.target }} {{ item.suite }} {{ item.sample }} {{ item.echo }}">
+<td>{{ item.number }}</td><td>{{ item.target }}</td><td>{{ suites.get(item.suite,item.suite) }}</td>
+<td>{{ item.sample }}</td><td>{{ item.echo or '—' }}</td><td>{{ item.status or '—' }}</td>
+<td>{{ item.output if item.output is not none else '—' }} / {{ item.max_output }}</td>
+<td>{{ number(item.seconds) }}</td><td>{{ item.error }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% for category in ['legacy','vision','protocol','code','context','reasoning'] %}
+<section data-section="{{ category }}" hidden>
+<h2>{{ {'legacy':'文本性能','vision':'图片理解','protocol':'工具选择、闭环与结构化输出','code':'代码生成与修复 · JavaScript',
+'context':'长上下文检索与跨段计算','reasoning':'动态推理 · 独立于档位检验'}[category] }}</h2>
+{% if category in ['legacy','vision','protocol'] %}{{ timing.tables(record, category) }}{% endif %}
+{% if category == 'code' %}<p>15 道算法生成与 5 道修复题；每份代码独立运行隐藏样例。QuickJS 无文件、网络或主机绑定，
+单样例 64 MiB / 1 秒，包含最多 10 万元素的大输入与超过 32 位整数的计数检查。
+分开记录功能和压力样例；压力通过不等于渐进复杂度证明。当前代码语言为 JavaScript，不含 C++ 编译。</p>{% endif %}
+{% if category == 'context' %}<p>文本长度用 cl100k_base 编码器计数；它不是所有目标模型的实际输入 token 数。
+三个随机值分布在约 10%、50%、90% 位置，答案不出现在末尾问题中。</p>{% endif %}
+<div class="table-wrap"><table><thead><tr><th>渠道</th><th>题目</th><th>次数</th><th>结果</th><th>流式</th>
+<th>正文首字</th><th>工具首响应</th><th>总耗时</th><th>原始回答 / 请求 / 评分</th></tr></thead><tbody>
+{% for row in record.rows if row.category == category %}
+<tr data-search="{{ row.target }} {{ row.title }} {{ row.grade.status }}">
+<td>{{ row.target }}</td><td>{{ row.title }}</td><td>{{ row.repeat + 1 }}</td>
+<td><span class="badge {{ row.grade.status }}">{{ status_text(row.grade.status) }}</span></td>
+<td>{{ '是' if row.stream else '否' }}</td>
+<td>{{ number(row.timing.first_text_seconds) }}</td><td>{{ number(row.timing.first_tool_seconds) }}</td>
+<td>{{ number(row.timing.total_seconds) }}</td><td>
+<details><summary>查看回答与评分</summary><pre>{{ row.response.get('text','') }}</pre>
+<pre>{{ row.grade | tojson(indent=2) }}</pre>
+{% if row.followup %}<p>工具返回后的回答（上方总耗时含两次请求）：</p><pre>{{ row.followup.text }}</pre>{% endif %}
+{% if row.response.get('calls') %}<pre>{{ row.response.calls | tojson(indent=2) }}</pre>{% endif %}</details>
+<details><summary>完整请求 / SSE / usage</summary><pre>{{ row | tojson(indent=2) }}</pre></details></td></tr>{% endfor %}
+</tbody></table></div></section>{% endfor %}
+<section data-section="community" hidden><h2>指纹与社区工具</h2>
+<p class="notice">这里展示固定版本上游工具的原始结果。指纹分数不是模型身份概率，签名字段形态也不是密码学验签。
+各套件单独发起请求，配置与内置 A/B 套件不同。</p>
+{% for item in record.community %}<article class="target"><h3>{{ item.target }} · {{ item.tool }}</h3>
+<p><span class="badge {{ item.status }}">{{ status_text(item.status) }}</span> · {{ item.license }} ·
+<a href="{{ item.source }}">固定源码版本</a></p>
+{% if item.summary %}<p>{{ item.summary }}</p>{% endif %}
+<p>{{ item.note }}</p>{% if item.error %}<p class="error-message">{{ item.error }}</p>{% endif %}
+<details><summary>展开完整上游报告</summary><pre>{{ item | tojson(indent=2) }}</pre></details></article>
+{% else %}<p class="empty">本批次未启用社区工具，或运行尚未到达该阶段。</p>{% endfor %}</section>
+<section data-section="config" hidden><h2>可复核的运行条件</h2>
+<div class="table-wrap"><table><thead><tr><th>渠道</th><th>模型</th><th>协议</th><th>对照组</th><th>图片</th></tr></thead><tbody>
+{% for target in record.config.targets %}<tr><td>{{ target.label }}</td><td>{{ target.model }}</td>
+<td>{{ target.protocol }}</td><td>{{ target.group }}</td><td>{{ '支持' if target.vision else '跳过' }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p>能力题随机交错，审计按套件执行。每次请求单独计入预算。接口接受档位参数不能证明实际生效。</p>
+{% for source in record.plan.get('packs',[]) %}<p>
+<a href="{{ source.source }}/tree/{{ source.commit }}">{{ suites[source.name] }}</a> · {{ source.license }}</p>
+{% endfor %}
+<details><summary>运行计划、版本与校验值</summary><pre>{{ record.plan | tojson(indent=2) }}</pre></details>
+{% if record.challenges %}<details><summary>本轮 Dubias 挑战</summary>
+<pre>{{ record.challenges | tojson(indent=2) }}</pre></details>{% endif %}
+{% if record.case_bundle_sha256 %}
+<p><a href="cases.json">完整冻结样例</a> · SHA-256 {{ record.case_bundle_sha256 }}</p>{% endif %}
+<pre>{{ record.config | tojson(indent=2) }}</pre><details><summary>冻结题目摘要与评分依据</summary>
+<pre>{{ record.get('cases',[]) | tojson(indent=2) }}</pre></details></section>
+</main>
+<script id="report-data" type="application/json">{{ record | tojson }}</script><script>{{ script | safe }}</script>
+</body></html>

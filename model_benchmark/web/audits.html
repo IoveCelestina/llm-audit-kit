@@ -1,0 +1,58 @@
+{% if record.audits %}
+<h2>各项结论</h2>
+<div class="table-wrap"><table><thead><tr>
+<th>渠道</th><th>测试</th><th>请求 / 上限</th><th>库内首位</th><th>结果</th><th>证据</th>
+</tr></thead><tbody>
+{% for item in record.audits %}
+<tr data-search="{{ item.target }} {{ item.claim }} {{ suites[item.suite] }} {{ item.status }} {{ item.detail }}">
+<td>{{ item.target }}</td><td>{{ suites[item.suite] }}</td>
+<td class="numeric">{{ item.count }} / {{ item.requests }}</td>
+<td>{{ item.first or '—' }}</td><td>
+{% if item.status == 'skipped' %}<span class="badge skip">跳过</span>{% endif %}
+{{ item.detail }}
+{% if item.suite == 'swap' and item.low %}
+<br><small>{{ item.low }} → {{ item.high }} · {{ item.wins }} 胜 {{ item.losses }} 负 {{ item.ties }} 平
+· {{ item.incomplete }} 不完整 · E {{ '%.3f' | format(item.evidence) }}</small>
+{% elif item.suite in ['numeric','pamela','dubias'] and item.valid is defined %}
+<br><small>{{ item.valid }} 份有效 · {{ item.candidate or '未收录' }}</small>
+{% endif %}</td>
+<td><details><summary>展开</summary>
+{% if item.suite == 'dubias' and item.analysis %}
+<p>各条有效数字数 · {% for sample in item.analysis.diagnostics %}{{ sample.parsed_numbers }}
+{% if not loop.last %} / {% endif %}{% endfor %}</p>
+{% for rank in item.top %}<p>{{ rank.display_name }} · {{ percent(rank.probability) }}</p>{% endfor %}
+{% endif %}
+{% for probe in item.probes %}<div>{{ '✓' if probe.ok and probe.name not in item.failures else '×' }}
+{{ probe.name }} · {{ probe.error or probe.data.get('status','—') }}</div>{% endfor %}
+{% for finding in item.findings %}<p>{{ finding.title }} · {{ finding.recommendation }}</p>{% endfor %}
+<pre>{{ item | tojson(indent=2) }}</pre></details></td></tr>
+{% endfor %}
+</tbody></table></div>
+<p class="muted">库内排序受收录范围和采样条件影响。协议线索、能力分数和档位检验独立解读，均不能认证模型身份。</p>
+{% for item in record.audits if item.suite == 'swap' and item.low %}
+<details class="target"><summary>{{ item.target }} · SWAP
+{% if item.control %}同档盲测{% else %}高低档检验{% endif %} · {{ item.pairs | length }} 对正式题</summary>
+<p>独立校准 {{ item.pilot | length }} 对 · 正式题型 {{ item.family or '未选定' }} {{ item.difficulty }}
+· 低档错误 {{ item.failed.low }} · 高档错误 {{ item.failed.high }}</p>
+{% if item.both_correct is defined %}<p>两档都对 {{ item.both_correct }} 对 · 两档都错 {{ item.both_wrong }} 对</p>{% endif %}
+<div class="table-wrap"><table><thead><tr><th>题对</th><th>先发</th><th>低档侧</th>
+<th>高档侧</th><th>结果</th><th>累计 E</th></tr></thead>
+<tbody>{% for pair in item.pairs %}
+<tr data-search="{{ item.target }} {{ pair.id }} {{ pair.outcome }}"><td>{{ pair.title }} · {{ loop.index }}</td>
+<td>{{ '低档侧' if pair.order[0]=='low' else '高档侧' }}</td>
+<td>{{ status_text(pair.grades.get('low','—')) }}</td><td>{{ status_text(pair.grades.get('high','—')) }}</td>
+<td>{{ {'win':'胜','loss':'负','tie':'平','incomplete':'不完整','rejected':'拒绝','unsupported':'不支持'}[pair.outcome] }}</td>
+<td>{{ '%.3f' | format(pair.evidence) if pair.evidence is defined else '—' }}</td></tr>
+{% endfor %}</tbody></table></div>
+<p class="muted">单次检验 α = 0.05，首次 E ≥ 20 停止。平局不改变 E。该界要求零假设下题对可交换，未校正多渠道筛选。</p>
+</details>
+{% endfor %}
+{% endif %}
+{% if record.history %}
+<h2>上次同条件结果</h2>
+<div class="table-wrap"><table><thead><tr><th>渠道</th><th>测试</th><th>上次批次</th><th>上次结果</th><th>本次结果</th></tr></thead>
+<tbody>{% for item in record.history %}<tr data-search="{{ item.target }} {{ item.suite }}">
+<td>{{ item.target }}</td><td>{{ suites.get(item.suite,item.suite) }}</td><td>{{ item.run }}</td>
+<td>{{ item.previous }}</td><td>{{ item.result }}</td></tr>{% endfor %}</tbody></table></div>
+{% endif %}
+{% for warning in record.history_warnings %}<p class="error-message">{{ warning }}</p>{% endfor %}

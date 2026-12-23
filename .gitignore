@@ -1,0 +1,29 @@
+# Local configuration, optional third-party resources and evaluation output
+local/
+.tools/
+reports/
+logs/
+.env
+.env.*
+*.pem
+*.key
+*.log
+*.sqlite*
+*.db
+*.jsonl
+
+# Python environments and developer files
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.py[cod]
+*.egg-info/
+.coverage
+build/
+dist/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
